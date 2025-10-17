@@ -1,0 +1,413 @@
+// prisma/schema.prisma
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// SQLite doesn't support enums, so we'll use strings with default values
+
+model User {
+  id            String   @id @default(uuid())
+  email         String   @unique
+  password      String
+  firstName     String
+  lastName      String
+  phone         String?
+  role          String   @default("CLIENT") // ADMIN, FLEET_OWNER, CLIENT, DRIVER
+  isActive      Boolean  @default(true)
+  pushToken     String?
+  avatar        String?
+  lastLogin     DateTime?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  
+  // Relations
+  driverProfile Driver?
+  clientProfile Client?
+  tickets       Ticket[]
+  notifications Notification[]
+  activityLogs  ActivityLog[]
+  refreshTokens RefreshToken[]
+  
+  @@map("users")
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid())
+  token     String   @unique
+  userId    String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@map("refresh_tokens")
+}
+
+model Client {
+  id              String   @id @default(uuid())
+  userId          String   @unique
+  companyName     String
+  address         String
+  subscriptionTier String  @default("basic")
+  contractStart   DateTime
+  contractEnd     DateTime
+  billingAddress  String?
+  taxId           String?
+  contactPerson   String?
+  website         String?
+  industry        String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  user            User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  shipments       Shipment[]
+  invoices        Invoice[]
+  
+  @@map("clients")
+}
+
+model Vehicle {
+  id              String        @id @default(uuid())
+  plateNumber     String        @unique
+  model           String
+  make            String
+  year            Int
+  status          String        @default("ACTIVE") // ACTIVE, IDLE, MAINTENANCE, INACTIVE
+  ownerId         String
+  gpsDeviceId     String?       @unique
+  registrationExp DateTime
+  insuranceExp    DateTime
+  lastMaintenance DateTime?
+  nextMaintenance DateTime?
+  mileage         Float         @default(0)
+  fuelType        String
+  fuelCapacity    Float
+  cargoCapacity   Float
+  color           String?
+  vin             String?       @unique
+  engineNumber    String?
+  chassisNumber   String?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  
+  // Relations
+  shipments       Shipment[]
+  locations       Location[]
+  maintenance     Maintenance[]
+  fuelRecords     FuelRecord[]
+  documents       Document[]
+  
+  @@map("vehicles")
+}
+
+model Driver {
+  id              String   @id @default(uuid())
+  userId          String   @unique
+  licenseNumber   String   @unique
+  licenseExpiry   DateTime
+  licenseType     String   @default("commercial")
+  rating          Float    @default(0)
+  totalTrips      Int      @default(0)
+  onTimeDelivery  Float    @default(100)
+  safetyScore     Float    @default(100)
+  isAvailable     Boolean  @default(true)
+  currentLocation String?
+  emergencyContact String?
+  emergencyPhone  String?
+  address         String?
+  dateOfBirth     DateTime?
+  hireDate        DateTime @default(now())
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  user            User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  shipments       Shipment[]
+  earnings        Earning[]
+  
+  @@map("drivers")
+}
+
+model Shipment {
+  id                String         @id @default(uuid())
+  clientId          String
+  driverId          String?
+  vehicleId         String?
+  status            String         @default("PENDING") // PENDING, ASSIGNED, IN_TRANSIT, DELIVERED, CANCELLED
+  trackingNumber    String         @unique
+  pickupAddress     String
+  pickupLat         Float
+  pickupLng         Float
+  deliveryAddress   String
+  deliveryLat       Float
+  deliveryLng       Float
+  scheduledPickup   DateTime
+  scheduledDelivery DateTime
+  actualPickup      DateTime?
+  actualDelivery    DateTime?
+  cargo             String
+  cargoType         String?
+  weight            Float
+  volume            Float?
+  price             Float
+  distance          Float
+  estimatedTime     Int // in minutes
+  actualTime        Int? // in minutes
+  notes             String?
+  specialInstructions String?
+  signature         String?
+  proofOfDelivery   String?
+  customerRating    Float?
+  driverRating      Float?
+  priorityLevel     Int            @default(1)
+  temperature       Float?
+  humidity          Float?
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+  
+  client          Client   @relation(fields: [clientId], references: [id])
+  driver          Driver?  @relation(fields: [driverId], references: [id])
+  vehicle         Vehicle? @relation(fields: [vehicleId], references: [id])
+  
+  @@map("shipments")
+}
+
+model Location {
+  id          String   @id @default(uuid())
+  vehicleId   String
+  latitude    Float
+  longitude   Float
+  altitude    Float?
+  speed       Float?
+  heading     Float?
+  accuracy    Float?
+  address     String?
+  timestamp   DateTime @default(now())
+  
+  vehicle     Vehicle  @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  
+  @@index([vehicleId, timestamp])
+  @@map("locations")
+}
+
+model Maintenance {
+  id            String            @id @default(uuid())
+  vehicleId     String
+  type          String
+  category      String            @default("routine")
+  description   String
+  cost          Float
+  scheduledDate DateTime
+  completedDate DateTime?
+  status        String            @default("SCHEDULED") // SCHEDULED, IN_PROGRESS, COMPLETED, CANCELLED
+  mechanic      String?
+  serviceProvider String?
+  odometer      Float?
+  notes         String?
+  nextDue       DateTime?
+  partsUsed     String?
+  laborHours    Float?
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+  
+  vehicle       Vehicle           @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  
+  @@map("maintenance")
+}
+
+model FuelRecord {
+  id          String   @id @default(uuid())
+  vehicleId   String
+  amount      Float
+  cost        Float
+  pricePerLiter Float
+  odometer    Float
+  fuelType    String
+  location    String
+  attendant   String?
+  receipt     String?
+  date        DateTime @default(now())
+  
+  vehicle     Vehicle  @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  
+  @@map("fuel_records")
+}
+
+model Invoice {
+  id          String        @id @default(uuid())
+  clientId    String
+  invoiceNumber String      @unique
+  amount      Float
+  taxAmount   Float         @default(0)
+  totalAmount Float
+  currency    String        @default("USD")
+  period      String
+  status      String        @default("PENDING") // PENDING, PAID, OVERDUE, CANCELLED
+  dueDate     DateTime
+  paidDate    DateTime?
+  description String
+  items       String? // JSON string of invoice line items
+  paymentMethod String?
+  paymentReference String?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  
+  client      Client        @relation(fields: [clientId], references: [id])
+  
+  @@map("invoices")
+}
+
+model Ticket {
+  id          String         @id @default(uuid())
+  userId      String
+  priority    String         @default("MEDIUM") // LOW, MEDIUM, HIGH, URGENT
+  status      String         @default("OPEN") // OPEN, IN_PROGRESS, RESOLVED, CLOSED
+  category    String         @default("general")
+  subject     String
+  description String
+  assignedTo  String?
+  resolution  String?
+  attachments String? // JSON array of file URLs
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+  resolvedAt  DateTime?
+  
+  user        User           @relation(fields: [userId], references: [id])
+  
+  @@map("tickets")
+}
+
+model Notification {
+  id          String   @id @default(uuid())
+  userId      String
+  type        String
+  title       String
+  message     String
+  isRead      Boolean  @default(false)
+  data        String? // JSON string
+  actionUrl   String?
+  imageUrl    String?
+  priority    Int      @default(1)
+  expiresAt   DateTime?
+  createdAt   DateTime @default(now())
+  
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@index([userId, isRead])
+  @@index([createdAt])
+  @@map("notifications")
+}
+
+model ActivityLog {
+  id          String   @id @default(uuid())
+  userId      String
+  action      String
+  resource    String
+  resourceId  String?
+  method      String? // HTTP method
+  endpoint    String? // API endpoint
+  details     String? // JSON string
+  ipAddress   String?
+  userAgent   String?
+  timestamp   DateTime @default(now())
+  
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@index([userId, timestamp])
+  @@index([resource, timestamp])
+  @@map("activity_logs")
+}
+
+model Earning {
+  id          String   @id @default(uuid())
+  driverId    String
+  amount      Float
+  type        String
+  category    String   @default("delivery")
+  description String
+  reference   String? // Shipment ID or other reference
+  taxDeducted Float    @default(0)
+  netAmount   Float
+  date        DateTime @default(now())
+  
+  driver      Driver   @relation(fields: [driverId], references: [id], onDelete: Cascade)
+  
+  @@index([driverId, date])
+  @@map("earnings")
+}
+
+model Document {
+  id          String   @id @default(uuid())
+  vehicleId   String
+  type        String
+  category    String   @default("vehicle")
+  title       String
+  fileName    String
+  fileUrl     String
+  fileSize    Int?
+  mimeType    String?
+  expiryDate  DateTime?
+  isVerified  Boolean  @default(false)
+  verifiedBy  String?
+  verifiedAt  DateTime?
+  uploadedAt  DateTime @default(now())
+  
+  vehicle     Vehicle  @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  
+  @@map("documents")
+}
+
+model SystemConfig {
+  id          String   @id @default(uuid())
+  key         String   @unique
+  value       String
+  description String?
+  category    String   @default("general")
+  isPublic    Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  @@map("system_config")
+}
+
+model Geofence {
+  id          String   @id @default(uuid())
+  name        String
+  description String?
+  type        String   @default("circular") // circular, polygon
+  centerLat   Float?
+  centerLng   Float?
+  radius      Float? // in meters
+  coordinates String? // JSON string for polygon geofences
+  isActive    Boolean  @default(true)
+  alertOnEnter Boolean @default(true)
+  alertOnExit Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  @@map("geofences")
+}
+
+model Route {
+  id              String   @id @default(uuid())
+  name            String
+  description     String?
+  startLocation   String
+  endLocation     String
+  waypoints       String? // JSON string of waypoint coordinates
+  distance        Float
+  estimatedTime   Int // in minutes
+  tollCost        Float    @default(0)
+  fuelCost        Float    @default(0)
+  isOptimized     Boolean  @default(false)
+  trafficPattern  String? // JSON string of historical traffic data
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  @@map("routes")
+}
